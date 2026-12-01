@@ -25,6 +25,8 @@ from rclpy.qos import qos_profile_sensor_data
 
 import dm_env
 
+from recording_options import add_depth_image_option
+
 
 class ArmDataCollector(Node):
     def __init__(self, args):
@@ -460,8 +462,7 @@ def get_arguments():
     # 相机名称与是否保存深度
     parser.add_argument('--camera_names', action='store', type=str, nargs='+', help='相机名称列表（用于HDF5键）',
                         default=['cam_main'], required=False)
-    parser.add_argument('--use_depth_image', action='store', type=bool, help='是否保存深度图像',
-                        default=True, required=False)
+    add_depth_image_option(parser)
     # parser.add_argument('--master_arm_right_topic', action='store', type=str, help='主臂右臂话题',
     #                     default='/master/joint_right', required=False)
     # parser.add_argument('--puppet_arm_left_topic', action='store', type=str, help='从臂左臂话题',
