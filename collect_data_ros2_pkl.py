@@ -254,7 +254,9 @@ class ArmDataCollector(Node):
         count = 0
         
         # 设置采集频率
-        rate = self.create_rate(self.args.frame_rate)
+        if self.args.frame_rate <= 0:
+            raise ValueError("frame_rate must be positive")
+        frame_period = 1.0 / self.args.frame_rate
         
         self.get_logger().info(f"开始收集数据，目标帧数: {self.args.max_timesteps}")
 
@@ -288,7 +290,8 @@ class ArmDataCollector(Node):
                 print(f"[主循环后] {time.time():.6f}, result={bool(result)}")
                 if not result:
                     self.get_logger().warn("数据同步失败，等待...")
-                    rate.sleep()
+                    # 当前线程负责 spin；等待下一帧时使用普通延时，ROS 定时器需要 spin 才能唤醒。
+                    time.sleep(frame_period)
                     continue
                 
                 count += 1
@@ -337,7 +340,7 @@ class ArmDataCollector(Node):
                 
                 self.get_logger().info(f"已收集帧数据: {count}")
                 self.get_logger().info(f"即将 sleep，count={count}, time={time.time():.6f}")
-                time.sleep(1.0 / self.args.frame_rate)
+                time.sleep(frame_period)
                 self.get_logger().info(f"sleep 返回，count={count}, time={time.time():.6f}")
         except KeyboardInterrupt:
             self.get_logger().info("收到 Ctrl+C，中止采集并保存已记录数据")
