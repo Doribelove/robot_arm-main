@@ -142,6 +142,25 @@ python3 collect_data_ros2_1126_up.py
 # 会默认存放在Elements这个硬盘里
 ```
 
+## 单相机采集回归测试
+
+在装有 ROS 2 Humble 的 Ubuntu 22.04 上，从项目根目录运行。测试在本机独立话题上发布合成关节状态、RGB 图像和 16 位深度图，无需连接相机或机械臂。
+
+```bash
+sudo apt-get install python3-venv ros-humble-cv-bridge ros-humble-rclpy ros-humble-sensor-msgs
+python3 -m venv --system-site-packages /tmp/recorder-venv
+/tmp/recorder-venv/bin/python -m pip install dm-env==2.0 h5py==3.11.0
+source /opt/ros/humble/setup.bash
+/tmp/recorder-venv/bin/python -u tests/integration/recorder_camera_gap.py
+```
+
+默认依次运行两个用例，也可以用 `--case rgb` 或 `--case delayed-depth` 单独运行。
+
+- `rgb` 在两张彩色图之间暂停至少 1.3 秒，验证采集器遇到空队列后能恢复采集。
+- `delayed-depth` 先送达第二张彩色图。同一采集时间戳的深度图会延迟至少 1.3 秒，直到采集器实际观察到彩色图已入队、深度队列仍为空。
+
+两个用例都会用项目的保存函数写入临时 HDF5 文件并重新打开，核对两帧的数量、顺序以及像素值。深度用例还会核对 `[1001, 2002]` 按 `uint16` 保存。每个用例有独立的 20 秒超时。
+
 # 部署代码
 
 机械臂通过策略服务执行电梯按钮操作。在部署了策略模型的服务器上，从策略项目目录启动服务。按所使用的模型调整配置。

@@ -1,0 +1,44 @@
+name: Single-camera recorder
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'collect_data_ros2_pkl.py'
+      - 'recording_options.py'
+      - 'tests/integration/recorder_camera_gap.py'
+      - '.github/workflows/recorder-camera-gap.yml'
+  pull_request:
+    paths:
+      - 'collect_data_ros2_pkl.py'
+      - 'recording_options.py'
+      - 'tests/integration/recorder_camera_gap.py'
+      - '.github/workflows/recorder-camera-gap.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  camera-gap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: ros:humble-ros-base-jammy@sha256:a18afd4a42ad603579d03b9012385dfeaf2e848423f0a6c41699766e7849c86c
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install recorder dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-venv ros-humble-cv-bridge ros-humble-rclpy ros-humble-sensor-msgs
+          python3 -m venv --system-site-packages /tmp/recorder-venv
+          /tmp/recorder-venv/bin/python -m pip install dm-env==2.0 h5py==3.11.0
+      - name: Replay RGB and delayed depth on loopback
+        run: |
+          source /opt/ros/humble/setup.bash
+          /tmp/recorder-venv/bin/python -u tests/integration/recorder_camera_gap.py
