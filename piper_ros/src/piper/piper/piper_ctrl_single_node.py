@@ -48,6 +48,7 @@ class PiperRosNode(Node):
         self.motor_srv = self.create_service(Enable, 'enable_srv', self.handle_enable_service)
         # Joint
         self.joint_states = JointState()
+        self._last_joint_stamp = None
         self.joint_states.name = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6', 'gripper']
         self.joint_states.position = [0.0] * 7
         self.joint_states.velocity = [0.0] * 7
@@ -151,16 +152,21 @@ class PiperRosNode(Node):
         self.arm_status_pub.publish(arm_status)
 
     def PublishArmJointAndGripper(self):
-        # Assign timestamp
+        # The SDK returns its cached object even before the first CAN frame
+        # and after a disconnect. Only a new sample may refresh ROS feedback.
+        feedback = self.piper.GetArmJointMsgs()
+        stamp = feedback.time_stamp
+        if not math.isfinite(stamp) or stamp <= 0 or stamp == self._last_joint_stamp:
+            return
+
+        joints = feedback.joint_state
         self.joint_states.header.stamp = self.get_clock().now().to_msg()
-        # Here, you can set the joint positions to any value you want
-        # The raw data obtained is in degrees multiplied by 1000. To convert to radians, divide by 1000, multiply by π/180, and limit to 5 decimal places
-        joint_0: float = (self.piper.GetArmJointMsgs().joint_state.joint_1 / 1000) * 0.017444
-        joint_1: float = (self.piper.GetArmJointMsgs().joint_state.joint_2 / 1000) * 0.017444
-        joint_2: float = (self.piper.GetArmJointMsgs().joint_state.joint_3 / 1000) * 0.017444
-        joint_3: float = (self.piper.GetArmJointMsgs().joint_state.joint_4 / 1000) * 0.017444
-        joint_4: float = (self.piper.GetArmJointMsgs().joint_state.joint_5 / 1000) * 0.017444
-        joint_5: float = (self.piper.GetArmJointMsgs().joint_state.joint_6 / 1000) * 0.017444
+        joint_0: float = (joints.joint_1 / 1000) * 0.017444
+        joint_1: float = (joints.joint_2 / 1000) * 0.017444
+        joint_2: float = (joints.joint_3 / 1000) * 0.017444
+        joint_3: float = (joints.joint_4 / 1000) * 0.017444
+        joint_4: float = (joints.joint_5 / 1000) * 0.017444
+        joint_5: float = (joints.joint_6 / 1000) * 0.017444
         joint_6: float = self.piper.GetArmGripperMsgs().gripper_state.grippers_angle / 1000000
         vel_0: float = self.piper.GetArmHighSpdInfoMsgs().motor_1.motor_speed / 1000
         vel_1: float = self.piper.GetArmHighSpdInfoMsgs().motor_2.motor_speed / 1000
@@ -180,6 +186,7 @@ class PiperRosNode(Node):
         self.joint_states.effort = [effort_0, effort_1, effort_2, effort_3, effort_4, effort_5, effort_6]
         # 发布所有消息
         self.joint_pub.publish(self.joint_states)
+        self._last_joint_stamp = stamp
 
     def PublishArmCtrlAndGripper(self):
         self.joint_ctrl.header.stamp = self.get_clock().now().to_msg()
