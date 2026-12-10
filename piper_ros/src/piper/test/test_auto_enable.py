@@ -20,6 +20,44 @@ def load_driver():
         return importlib.import_module("piper.piper_ctrl_single_node")
 
 
+class JointFeedbackTest(unittest.TestCase):
+    def setUp(self):
+        driver = load_driver()
+        arm = driver.PiperRosNode.__new__(driver.PiperRosNode)
+        arm.joint_states = Mock()
+        arm.joint_pub = Mock()
+        arm.get_clock = Mock()
+        arm.piper = Mock()
+        arm._last_joint_stamp = None
+        self.feedback = SimpleNamespace(
+            time_stamp=0.0,
+            joint_state=SimpleNamespace(**{f"joint_{i}": 0 for i in range(1, 7)}),
+        )
+        arm.piper.GetArmJointMsgs.return_value = self.feedback
+        arm.piper.GetArmGripperMsgs.return_value.gripper_state = SimpleNamespace(
+            grippers_angle=0, grippers_effort=0)
+        arm.piper.GetArmHighSpdInfoMsgs.return_value = SimpleNamespace(**{
+            f"motor_{i}": SimpleNamespace(motor_speed=0, effort=0) for i in range(1, 7)
+        })
+        self.arm = arm
+
+    def test_no_joint_feedback_before_first_can_sample(self):
+        self.arm.PublishArmJointAndGripper()
+        self.arm.joint_pub.publish.assert_not_called()
+
+    def test_cached_joint_data_expires_and_stationary_feedback_resumes(self):
+        self.feedback.time_stamp = 100.0
+        self.arm.PublishArmJointAndGripper()
+        # The SDK keeps returning its last sample when CAN traffic stops.
+        for _ in range(250):
+            self.arm.PublishArmJointAndGripper()
+        self.arm.joint_pub.publish.assert_called_once()
+
+        self.feedback.time_stamp = 101.25
+        self.arm.PublishArmJointAndGripper()
+        self.assertEqual(self.arm.joint_pub.publish.call_count, 2)
+
+
 class AutoEnableTest(unittest.TestCase):
     def run_publisher(self, auto_enable, gripper, feedback, during_retry=None):
         driver = load_driver()
