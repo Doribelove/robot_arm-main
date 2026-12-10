@@ -58,6 +58,46 @@ class JointFeedbackTest(unittest.TestCase):
         self.assertEqual(self.arm.joint_pub.publish.call_count, 2)
 
 
+class PoseCommandTest(unittest.TestCase):
+    def setUp(self):
+        driver = load_driver()
+        self.arm = driver.PiperRosNode.__new__(driver.PiperRosNode)
+        self.arm.GetEnableFlag = Mock(return_value=True)
+        self.arm.gripper_exist = True
+        self.arm.piper = Mock()
+        self.arm.get_logger = Mock()
+        self.pose = SimpleNamespace(x=0.1234, y=-0.0056, z=0.2, roll=0.1, pitch=-0.2,
+                                    yaw=0.3, gripper=0.03, mode1=0, mode2=0)
+
+    def test_gripper_limits_and_pose_units(self):
+        for opening, expected in [(-0.01, 0), (0.0254, 25400), (0.08, 80000), (0.1, 80000)]:
+            with self.subTest(opening=opening):
+                self.arm.piper.reset_mock()
+                self.pose.gripper = opening
+                self.arm.pos_callback(self.pose)
+                self.arm.piper.MotionCtrl_2.assert_called_once_with(0x01, 0x00, 50)
+                self.arm.piper.EndPoseCtrl.assert_called_once_with(
+                    123000, -6000, 200000, 5730, -11459, 17189)
+                self.arm.piper.GripperCtrl.assert_called_once_with(expected, 1000, 0x01, 0)
+
+    def test_invalid_input_cannot_send_a_partial_command(self):
+        for field, value in [('x', float('nan')), ('y', float('-inf')), ('z', 3000.0),
+                             ('roll', float('inf')), ('pitch', float('nan')), ('yaw', 1e308),
+                             ('gripper', float('nan')), ('gripper', float('inf'))]:
+            with self.subTest(field=field, value=value):
+                self.arm.piper.reset_mock()
+                with patch.object(self.pose, field, value):
+                    self.arm.pos_callback(self.pose)
+                self.assertEqual(self.arm.piper.method_calls, [])
+
+    def test_absent_gripper_ignores_unused_opening(self):
+        self.arm.gripper_exist = False
+        self.pose.gripper = float('nan')
+        self.arm.pos_callback(self.pose)
+        self.arm.piper.EndPoseCtrl.assert_called_once()
+        self.arm.piper.GripperCtrl.assert_not_called()
+
+
 class AutoEnableTest(unittest.TestCase):
     def run_publisher(self, auto_enable, gripper, feedback, during_retry=None):
         driver = load_driver()
