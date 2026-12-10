@@ -236,22 +236,32 @@ class PiperRosNode(Node):
         self.get_logger().info(f"gripper: {pos_data.gripper}")
         self.get_logger().info(f"mode1: {pos_data.mode1}")
         self.get_logger().info(f"mode2: {pos_data.mode2}")
-        x = round(pos_data.x*1000) * 1000
-        y = round(pos_data.y*1000) * 1000
-        z = round(pos_data.z*1000) * 1000
-        rx = round(pos_data.roll*1000*factor)
-        ry = round(pos_data.pitch*1000*factor)
-        rz = round(pos_data.yaw*1000*factor)
-        if(self.GetEnableFlag()):
-            self.piper.MotionCtrl_2(0x01, 0x00, 50)
-            self.piper.EndPoseCtrl(x, y, z, rx, ry, rz)
-            gripper = round(pos_data.gripper * 1000 * 1000)
-            if pos_data.gripper > 80000:
-                gripper = 80000
-            if pos_data.gripper < 0:
-                gripper = 0
+        # The SDK sends the pose in three frames. Validate all fields before
+        # switching modes so a failed conversion cannot leave a partial command.
+        try:
+            pose = (
+                round(pos_data.x * 1000) * 1000,
+                round(pos_data.y * 1000) * 1000,
+                round(pos_data.z * 1000) * 1000,
+                round(pos_data.roll * 1000 * factor),
+                round(pos_data.pitch * 1000 * factor),
+                round(pos_data.yaw * 1000 * factor),
+            )
+            if not all(-2**31 <= value < 2**31 for value in pose):
+                raise ValueError("pose exceeds signed 32-bit CAN range")
             if self.gripper_exist:
-                self.piper.GripperCtrl(abs(gripper), 1000, 0x01, 0)
+                opening = round(pos_data.gripper * 1000 * 1000)
+                gripper = max(0, min(80_000, opening))
+        except (ValueError, OverflowError) as exc:
+            self.get_logger().warning(f"Ignoring invalid pose command: {exc}")
+            return
+
+        if not self.GetEnableFlag():
+            return
+        self.piper.MotionCtrl_2(0x01, 0x00, 50)
+        self.piper.EndPoseCtrl(*pose)
+        if self.gripper_exist:
+            self.piper.GripperCtrl(gripper, 1000, 0x01, 0)
 
     def joint_callback(self, joint_data):
         """Forward a complete, named arm command to the enabled controller."""
