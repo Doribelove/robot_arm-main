@@ -47,9 +47,13 @@ class LiveObservationTests(unittest.TestCase):
         elif phase == "startup":
             timestamps[stale_field] = 99.4
 
+        # Identical camera frames would hide a swapped main/wrist input.
+        joints = np.arange(7, dtype=float) / 100
+        main = np.full((224, 224, 3), 17, dtype=np.uint8)
+        wrist = np.full_like(main, 83)
         with patch.multiple(
-            controller, **timestamps, latest_joint_state=np.zeros(7),
-            latest_image=np.zeros((1, 1, 3)), latest_wrist_image=np.zeros((1, 1, 3)),
+            controller, **timestamps, latest_joint_state=joints,
+            latest_image=main, latest_wrist_image=wrist,
             _init_ros_node=Mock(), **cli_mocks,
             ros_node=node, ros_spin_thread=Mock(), ros_spin_active=True,
             _websocket_client_policy=policy, time=clock, rclpy=Mock(),
@@ -66,6 +70,14 @@ class LiveObservationTests(unittest.TestCase):
         self.assertEqual(infer.call_count, 0 if phase == "startup" else 3)
         self.assertEqual(node.publish_action.call_count, {"startup": 0, "moving": 1, "healthy": 3}[phase])
         node.joint_cmd_pub.publish.assert_not_called()
+        if phase == "healthy":
+            # Inspect the first action request after the two warm-up calls.
+            observation = infer.call_args.args[0]
+            np.testing.assert_array_equal(observation["observation/state"], joints)
+            np.testing.assert_array_equal(observation["observation/image"], main)
+            np.testing.assert_array_equal(observation["observation/wrist_image"], wrist)
+            direction = "DOWN" if module_name.endswith("_down") else "UP"
+            self.assertIn(f"{direction} call button", observation["prompt"])
 
     def test_reject_expired_inputs_before_first_inference(self):
         for module_name in CONTROLLERS:

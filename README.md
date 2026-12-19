@@ -163,6 +163,18 @@ source /opt/ros/humble/setup.bash
 
 # 部署代码
 
+## 离线检查策略输入
+
+在装有 NumPy 的 Python 环境中，从仓库根目录运行以下测试。测试使用模拟的 ROS 节点和策略服务，无需连接机械臂。
+
+```bash
+python -m unittest discover -s tests -p "test_live_observations.py" -v
+```
+
+测试用像素值不同的两帧 RGB 图像，核对策略收到的 `observation/image` 来自主相机、`observation/wrist_image` 来自腕部相机，同时检查七维关节状态和呼梯方向。上行与下行脚本分别发送 `UP` 和 `DOWN` 指令。
+
+## 连接策略服务
+
 机械臂通过策略服务执行电梯按钮操作。在部署了策略模型的服务器上，从策略项目目录启动服务。按所使用的模型调整配置。
 
 ```bash
