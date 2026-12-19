@@ -37,6 +37,30 @@ class RecordingFrameTests(unittest.TestCase):
         )
         self.assertEqual(list(joints), [message(70)])
 
+    def test_delayed_camera_sample_does_not_lower_the_alignment_time(self):
+        joints = deque(message(t) for t in (19, 50, 60))
+        color = deque(message(t) for t in (50, 70))
+        miivii = deque(message(t) for t in (50, 19))
+
+        self.assertEqual(
+            take_synchronized_frame(joints, color, miivii),
+            (message(50), message(50), message(50), None),
+        )
+        self.assertEqual(list(joints), [message(60)])
+        self.assertEqual(list(color), [message(70)])
+        self.assertFalse(miivii)
+
+    def test_shuffled_joint_samples_keep_the_newer_frame_for_the_next_capture(self):
+        future_joint, older_joint, aligned_joint = (message(t) for t in (90, 30, 50))
+        joints = deque([future_joint, older_joint, aligned_joint])
+        color, miivii = (deque([message(50)]) for _ in range(2))
+
+        self.assertIs(take_synchronized_frame(joints, color, miivii)[0], aligned_joint)
+        self.assertEqual(list(joints), [future_joint])
+        color.append(message(90))
+        miivii.append(message(90))
+        self.assertIs(take_synchronized_frame(joints, color, miivii)[0], future_joint)
+
     def test_depth_is_required_and_consumed_when_enabled(self):
         joints, color, miivii = (deque([message(10)]) for _ in range(3))
         depth = deque()
